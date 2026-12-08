@@ -69,7 +69,7 @@ Windows 桌面划词翻译工具 · 常驻置顶圆球 + 浏览器扩展 + DeepS
 ### 方式二：从源码运行
 
 ```bat
-git clone https://github.com/<你的用户名>/yiqiu.git
+git clone https://github.com/bp4ry5tgpk-ui/yiqiu.git
 cd yiqiu
 python -m pip install PySide6 requests
 python main.py
