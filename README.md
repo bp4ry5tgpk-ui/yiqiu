@@ -11,6 +11,8 @@ Windows 桌面划词翻译工具 · 常驻置顶圆球 + 浏览器扩展 + DeepS
 ![License](https://img.shields.io/badge/License-MIT-green)
 ![Manifest](https://img.shields.io/badge/Chrome%20Extension-Manifest%20V3-4285F4?logo=googlechrome&logoColor=white)
 
+[![下载](https://img.shields.io/badge/%E2%AC%87_%E4%B8%8B%E8%BD%BD%E5%85%8D%E5%AE%89%E8%A3%85%E7%89%88-yiqiu--portable.zip-2ea44f?style=for-the-badge)](https://github.com/bp4ry5tgpk-ui/yiqiu/releases/latest)
+
 ![预览](assets/preview.png)
 
 </div>
