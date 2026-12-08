@@ -1,0 +1,293 @@
+from __future__ import annotations
+
+from typing import Callable
+
+from PySide6.QtCore import QPoint, QRect, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QFont
+from PySide6.QtWidgets import (
+    QApplication,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ui.winfx import strip_frame
+
+MARGIN = 6          # 窗口里给卡片留的极小余量
+CARD_RADIUS = 18
+
+
+def _font(size: int, bold: bool = False) -> QFont:
+    font = QFont("Microsoft YaHei UI")
+    font.setPixelSize(size)
+    font.setWeight(QFont.Weight.DemiBold if bold else QFont.Weight.Normal)
+    return font
+
+
+class PanelWindow(QWidget):
+    """从悬浮球旁边展开的译文卡片。无投影、无窗口淡入，避免破坏逐像素透明。"""
+
+    copyRequested = Signal()
+    closeRequested = Signal()
+    pauseToggled = Signal()
+
+    def __init__(
+        self,
+        anchor_provider: Callable[[], QRect],
+        width: int = 430,
+        max_height: int = 520,
+        auto_hide_seconds: int = 30,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._anchor_provider = anchor_provider
+        self._w = max(340, int(width))
+        self._max_h = max(220, int(max_height))
+        self._auto_hide = max(0, int(auto_hide_seconds))
+        self._inner_w = self._w - 2 * MARGIN - 36
+        self._paused = False
+
+        self.setWindowFlags(
+            Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+            | Qt.WindowType.Tool
+            | Qt.WindowType.WindowDoesNotAcceptFocus
+            | Qt.WindowType.NoDropShadowWindowHint
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+
+        self._build()
+        self._hide_timer = QTimer(self)
+        self._hide_timer.setSingleShot(True)
+        self._hide_timer.timeout.connect(self.hide_animated)
+
+    # ------------------------------------------------------------------ UI
+    def _build(self) -> None:
+        root = QVBoxLayout(self)
+        root.setContentsMargins(MARGIN, MARGIN, MARGIN, MARGIN)
+        root.setSpacing(0)
+
+        self.card = QFrame(self)
+        self.card.setObjectName("card")
+        self.card.setFixedWidth(self._w - 2 * MARGIN)
+        self.card.setStyleSheet(
+            """
+            QFrame#card {
+                background-color: rgba(23, 25, 32, 248);
+                border: 1px solid rgba(255, 255, 255, 20);
+                border-radius: %dpx;
+            }
+            QLabel#title   { color: #8A93A8; background: transparent; }
+            QLabel#status  { color: #5F6779; background: transparent; }
+            QLabel#source  { color: #798196; background: transparent; }
+            QLabel#result  { color: #F2F4FA; background: transparent; }
+            QLabel#hint    { color: #596070; background: transparent; }
+            QPushButton {
+                border: none; border-radius: 8px; padding: 3px 9px;
+                color: #A3ABBE; background: transparent;
+            }
+            QPushButton:hover { background: rgba(255, 255, 255, 18); color: #FFFFFF; }
+            QPushButton:pressed { background: rgba(255, 255, 255, 30); }
+            """ % CARD_RADIUS
+        )
+        root.addWidget(self.card, 0, Qt.AlignmentFlag.AlignTop)
+
+        inner = QVBoxLayout(self.card)
+        inner.setContentsMargins(18, 13, 18, 11)
+        inner.setSpacing(8)
+
+        head = QHBoxLayout()
+        head.setSpacing(8)
+        self.title = QLabel("译球")
+        self.title.setObjectName("title")
+        self.title.setFont(_font(12, True))
+        self.status = QLabel("待命")
+        self.status.setObjectName("status")
+        self.status.setFont(_font(11))
+        self.copy_btn = QPushButton("复制")
+        self.copy_btn.setFont(_font(12))
+        self.copy_btn.setFixedHeight(22)
+        self.copy_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.copy_btn.clicked.connect(self._on_copy)
+        self.close_btn = QPushButton("✕")
+        self.close_btn.setFont(_font(12))
+        self.close_btn.setFixedHeight(22)
+        self.close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.close_btn.clicked.connect(self.closeRequested.emit)
+
+        head.addWidget(self.title)
+        head.addWidget(self.status)
+        head.addStretch(1)
+        head.addWidget(self.copy_btn)
+        head.addWidget(self.close_btn)
+        inner.addLayout(head)
+
+        self.source = QLabel("")
+        self.source.setObjectName("source")
+        self.source.setFont(_font(12))
+        self.source.setWordWrap(True)
+        self.source.setFixedWidth(self._inner_w)
+        inner.addWidget(self.source)
+
+        self.divider = QFrame()
+        self.divider.setFrameShape(QFrame.Shape.HLine)
+        self.divider.setFixedHeight(1)
+        self.divider.setStyleSheet("color: rgba(255,255,255,22); background: transparent;")
+        inner.addWidget(self.divider)
+
+        self.result = QLabel("")
+        self.result.setObjectName("result")
+        self.result.setFont(_font(16))
+        self.result.setWordWrap(True)
+        self.result.setFixedWidth(self._inner_w)
+        inner.addWidget(self.result)
+
+        foot = QHBoxLayout()
+        foot.setSpacing(6)
+        self.pause_btn = QPushButton("暂停翻译")
+        self.pause_btn.setFont(_font(11))
+        self.pause_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.pause_btn.clicked.connect(self.pauseToggled.emit)
+        self.hint = QLabel("")
+        self.hint.setObjectName("hint")
+        self.hint.setFont(_font(11))
+        foot.addWidget(self.pause_btn)
+        foot.addStretch(1)
+        foot.addWidget(self.hint)
+        inner.addLayout(foot)
+
+        self.setFixedWidth(self._w)
+
+    # ------------------------------------------------------------- content
+    def set_paused(self, paused: bool) -> None:
+        self._paused = bool(paused)
+        self.pause_btn.setText("继续翻译" if paused else "暂停翻译")
+        self.status.setText("已暂停" if paused else "待命")
+
+    def flash_copied(self) -> None:
+        self.copy_btn.setText("已复制")
+        QTimer.singleShot(1200, lambda: self.copy_btn.setText("复制"))
+
+    def show_welcome(self) -> None:
+        self.source.setText("")
+        self._set_result("选中网页上的文字，点旁边的小图标，译文会出现在这里。", "muted")
+        self.status.setText("待命")
+        self.hint.setText("Alt+Q 也可以翻译选中的文字")
+        self._refresh()
+
+    def show_loading(self, source: str) -> None:
+        self.source.setText(self._shorten(source))
+        self._set_result("翻译中…", "muted")
+        self.status.setText("请求中")
+        self.hint.setText("")
+        self._refresh()
+
+    def show_result(self, source: str, translation: str, elapsed_ms: float) -> None:
+        self.source.setText(self._shorten(source))
+        self._set_result(translation, "normal")
+        self.status.setText("已完成")
+        self.hint.setText("取自缓存" if elapsed_ms < 0.5 else f"{elapsed_ms:.0f} ms")
+        self._refresh()
+
+    def show_error(self, source: str, message: str) -> None:
+        self.source.setText(self._shorten(source))
+        self._set_result(message, "error")
+        self.status.setText("失败")
+        self.hint.setText("")
+        self._refresh()
+
+    # ------------------------------------------------------------ internal
+    @staticmethod
+    def _shorten(text: str, limit: int = 160) -> str:
+        text = " ".join((text or "").split())
+        return text if len(text) <= limit else text[: limit - 1] + "…"
+
+    def _set_result(self, text: str, kind: str) -> None:
+        color = {"normal": "#F2F4FA", "muted": "#8B92A4", "error": "#FF9B9B"}[kind]
+        self.result.setStyleSheet(f"color: {color}; background: transparent;")
+        self.result.setText(text)
+
+    def _label_height(self, label: QLabel, max_lines: int) -> int:
+        text = label.text()
+        if not text:
+            return 0
+        fm = label.fontMetrics()
+        rect = fm.boundingRect(
+            QRect(0, 0, self._inner_w, 6000), int(Qt.TextFlag.TextWordWrap), text
+        )
+        line_h = fm.lineSpacing()
+        lines = max(1, min(max_lines, int(round(rect.height() / max(1, line_h)))))
+        return lines * line_h + 2
+
+    def _relayout(self) -> None:
+        for label, max_lines in ((self.source, 3), (self.result, 16)):
+            height = self._label_height(label, max_lines)
+            label.setVisible(height > 0)
+            if height > 0:
+                label.setFixedHeight(height)
+        self.divider.setVisible(self.source.isVisible() and self.result.isVisible())
+
+        self.card.layout().activate()
+        height = max(112, min(self.card.layout().sizeHint().height(), self._max_h))
+        self.card.setFixedHeight(height)
+        self.setFixedSize(self._w, height + 2 * MARGIN)
+
+    def _place(self) -> QPoint:
+        anchor = self._anchor_provider()
+        screen = QApplication.screenAt(anchor.center()) or QApplication.primaryScreen()
+        area = screen.availableGeometry()
+        w, h = self.width(), self.height()
+        gap = 8
+
+        candidates = [
+            QRect(anchor.right() + gap, anchor.center().y() - h // 2, w, h),
+            QRect(anchor.left() - gap - w, anchor.center().y() - h // 2, w, h),
+            QRect(anchor.center().x() - w // 2, anchor.bottom() + gap, w, h),
+            QRect(anchor.center().x() - w // 2, anchor.top() - gap - h, w, h),
+        ]
+        target = next((c for c in candidates if area.contains(c)), None)
+        if target is None:
+            first = candidates[0]
+            x = max(area.left(), min(first.x(), area.right() - w))
+            y = max(area.top(), min(first.y(), area.bottom() - h))
+            target = QRect(x, y, w, h)
+        return target.topLeft()
+
+    def _refresh(self) -> None:
+        self._relayout()
+        target = self._place()
+        self.show()
+        self.raise_()
+        self.move(target)
+        self._restart_timer()
+
+    def _restart_timer(self) -> None:
+        if self._auto_hide > 0:
+            self._hide_timer.start(self._auto_hide * 1000)
+
+    def hide_animated(self) -> None:
+        self._hide_timer.stop()
+        self.hide()
+
+    # -------------------------------------------------------------- events
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        strip_frame(int(self.winId()))
+
+    def enterEvent(self, event) -> None:  # noqa: N802
+        self._hide_timer.stop()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:  # noqa: N802
+        self._restart_timer()
+        super().leaveEvent(event)
+
+    def _on_copy(self) -> None:
+        QApplication.clipboard().setText(self.result.text())
+        self.flash_copied()
+        self.copyRequested.emit()
