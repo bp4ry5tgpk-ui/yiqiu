@@ -7,6 +7,7 @@ from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QApplication,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -181,10 +182,25 @@ class PanelWindow(QWidget):
         self.hint = QLabel("")
         self.hint.setObjectName("hint")
         self.hint.setFont(_font(11))
+        self.shortcut_btn = QPushButton("▸ 快捷方式")
+        self.shortcut_btn.setFont(_font(11))
+        self.shortcut_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.shortcut_btn.setToolTip("展开 / 收起快捷键说明")
+        self.shortcut_btn.clicked.connect(self._on_shortcuts_toggle)
         foot.addWidget(self.pause_btn)
         foot.addStretch(1)
         foot.addWidget(self.hint)
+        foot.addWidget(self.shortcut_btn)
         inner.addLayout(foot)
+
+        self._shortcuts_open = False
+        self.shortcut_box = QWidget(self.card)
+        self.shortcut_grid = QGridLayout(self.shortcut_box)
+        self.shortcut_grid.setContentsMargins(0, 4, 0, 2)
+        self.shortcut_grid.setHorizontalSpacing(10)
+        self.shortcut_grid.setVerticalSpacing(3)
+        self.shortcut_box.setVisible(False)
+        inner.addWidget(self.shortcut_box)
 
         self.setFixedWidth(self._w)
 
@@ -202,6 +218,39 @@ class PanelWindow(QWidget):
         self.mode_btn.style().unpolish(self.mode_btn)
         self.mode_btn.style().polish(self.mode_btn)
         self.mode_btn.update()
+
+    def set_shortcuts(self, text_combo: str, region_combo: str) -> None:
+        """由主程序把当前配置里的快捷键传进来，避免写死。"""
+        rows = [
+            (text_combo, "划词：选中文字后取词"),
+            (region_combo, "框选：拖框识别屏幕文字"),
+            ("左键球", "展开面板 / 开始框选（看模式）"),
+            ("右键球", "暂停、更换 Key、退出"),
+            ("Esc", "取消框选"),
+        ]
+        # 清空旧行
+        while self.shortcut_grid.count():
+            item = self.shortcut_grid.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
+
+        for row, (key, desc) in enumerate(rows):
+            key_label = QLabel(key)
+            key_label.setFont(_font(11))
+            key_label.setStyleSheet("color: #A9B2C6; background: transparent;")
+            desc_label = QLabel(desc)
+            desc_label.setFont(_font(11))
+            desc_label.setStyleSheet("color: #7A8296; background: transparent;")
+            self.shortcut_grid.addWidget(key_label, row, 0)
+            self.shortcut_grid.addWidget(desc_label, row, 1)
+        self.shortcut_grid.setColumnStretch(1, 1)
+        self.shortcut_box.adjustSize()
+
+    def _on_shortcuts_toggle(self) -> None:
+        self._shortcuts_open = not getattr(self, "_shortcuts_open", False)
+        self.shortcut_btn.setText(("▾ " if self._shortcuts_open else "▸ ") + "快捷方式")
+        self._refresh()
 
     def flash_copied(self) -> None:
         self.copy_btn.setText("已复制")
@@ -275,6 +324,13 @@ class PanelWindow(QWidget):
             if height > 0:
                 label.setFixedHeight(height)
         self.divider.setVisible(self.source.isVisible() and self.result.isVisible())
+
+        self.shortcut_box.setVisible(self._shortcuts_open)
+        if self._shortcuts_open:
+            self.shortcut_box.adjustSize()
+            self.shortcut_box.setFixedHeight(self.shortcut_box.sizeHint().height())
+        else:
+            self.shortcut_box.setFixedHeight(0)
 
         self.card.layout().activate()
         height = max(112, min(self.card.layout().sizeHint().height(), self._max_h))

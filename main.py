@@ -135,6 +135,10 @@ class YiQiuApp(QObject):
             auto_hide_seconds=int(self.cfg.get("auto_hide_seconds", 30)),
         )
         self.panel.set_paused(bool(self.cfg.get("paused", False)))
+        self.panel.set_shortcuts(
+            self.cfg.get("hotkey", {}).get("combo", "Alt+Q"),
+            self.cfg.get("capture", {}).get("hotkey", "Alt+S"),
+        )
         self.panel.pauseToggled.connect(self.toggle_paused)
         self.panel.closeRequested.connect(self.panel.hide_animated)
 
@@ -565,6 +569,22 @@ def run_selftest() -> int:
 def main() -> int:
     if "--selftest" in sys.argv:
         return run_selftest()
+
+    # 诊断用：yiqiu.exe --ocr-test 图片.png 输出.txt
+    # 打包后的 exe 没有控制台，只能把结果写文件
+    if "--ocr-test" in sys.argv:
+        idx = sys.argv.index("--ocr-test")
+        image = sys.argv[idx + 1] if len(sys.argv) > idx + 1 else ""
+        out = sys.argv[idx + 2] if len(sys.argv) > idx + 2 else "ocr_result.txt"
+        try:
+            text = ocr_recognize(image)
+            Path(out).write_text(text, encoding="utf-8")
+            log(f"ocr-test ok: {len(text)} chars")
+            return 0
+        except Exception as exc:  # noqa: BLE001
+            Path(out).write_text(f"ERROR: {exc}", encoding="utf-8")
+            log(f"ocr-test failed: {exc}")
+            return 1
 
     def log_crash(exc_type, exc_value, exc_tb) -> None:
         import traceback
