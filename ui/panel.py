@@ -176,9 +176,11 @@ class PanelWindow(QWidget):
 
     def show_welcome(self) -> None:
         self.source.setText("")
-        self._set_result("选中网页上的文字，点旁边的小图标，译文会出现在这里。", "muted")
+        self._set_result(
+            "选中网页上的文字，点旁边的小图标；或按 Alt+S 框选屏幕上的任意区域。", "muted"
+        )
         self.status.setText("待命")
-        self.hint.setText("Alt+Q 也可以翻译选中的文字")
+        self.hint.setText("Alt+Q 划词 · Alt+S 框选")
         self._refresh()
 
     def show_loading(self, source: str) -> None:
@@ -199,6 +201,14 @@ class PanelWindow(QWidget):
         self.source.setText(self._shorten(source))
         self._set_result(message, "error")
         self.status.setText("失败")
+        self.hint.setText("")
+        self._refresh()
+
+    def show_notice(self, source: str, message: str) -> None:
+        """不是错误，只是没必要翻译（比如框到的本来就是中文）。"""
+        self.source.setText(self._shorten(source))
+        self._set_result(message, "muted")
+        self.status.setText("提示")
         self.hint.setText("")
         self._refresh()
 

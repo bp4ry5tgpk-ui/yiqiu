@@ -35,6 +35,7 @@
 | 右键球 / 托盘 | 暂停翻译、翻译剪贴板、更换 API Key、打开配置、退出 |
 | 卡片「复制」 | 复制译文 |
 | `Alt+Q` | 不装扩展也能用：选中文字后按它取词翻译 |
+| `Alt+S` | **框选翻译**：屏幕变暗后拖一个框，识别框里的文字并翻译 |
 | `Esc` | 关掉小圆钮 |
 
 卡片 30 秒不碰自动收起；鼠标停在卡片上不会收。
@@ -53,11 +54,14 @@
 │  ├─ ball.py             悬浮球绘制、拖动、点击
 │  ├─ panel.py            译文卡片布局与自动收起
 │  ├─ key_dialog.py       首次使用 / 更换 Key
+│  ├─ selector.py         框选用的全屏遮罩
 │  └─ winfx.py            去掉 Windows 自带边框
 ├─ core\
 │  ├─ translator.py       DeepSeek 调用、提示词、缓存
 │  ├─ server.py           127.0.0.1:8765 本地服务
-│  ├─ hotkey.py           Alt+Q 全局热键 + 模拟 Ctrl+C
+│  ├─ hotkey.py           Alt+Q / Alt+S 全局热键 + 模拟 Ctrl+C
+│  ├─ ocr.py              调用 Windows 自带 OCR 识别图片文字
+│  ├─ screen.py           截取屏幕指定区域
 │  ├─ config.py           配置读写
 │  └─ paths.py            exe 打包后的路径处理
 ├─ extension\             浏览器扩展
@@ -94,7 +98,7 @@
 | 闲置多久缩边 | `config.json` → `ball.idle_hide_seconds`（默认 12，0 = 永不缩） |
 | 缩进去露多少 | `config.json` → `ball.peek_pixels`（默认 6） |
 | 译文风格（更长/更短/加例句） | `core\translator.py` 顶部的 `SYSTEM_PROMPT` |
-| 快捷键 | `config.json` → `hotkey.combo` |
+| 快捷键 | `config.json` → `hotkey.combo`（划词）、`capture.hotkey`（框选） |
 | 卡片收起时间 | `config.json` → `auto_hide_seconds` |
 | 换模型 / 换中转 | `config.json` → `model` / `api_base` |
 | 小圆钮样式 | `extension\content.js` 顶部的 `CSS` |

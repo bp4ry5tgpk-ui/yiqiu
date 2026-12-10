@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import ctypes
 import sys
+import tempfile
 import threading
 from datetime import datetime
 from pathlib import Path
@@ -32,7 +33,7 @@ def log(message: str) -> None:
 log(f"boot python={sys.executable} cwd={Path.cwd()}")
 
 try:
-    from PySide6.QtCore import QObject, QPoint, Qt, QTimer, Signal
+    from PySide6.QtCore import QObject, QPoint, QRect, Qt, QTimer, Signal
     from PySide6.QtGui import QColor, QFont, QIcon, QLinearGradient, QPainter, QPixmap
     from PySide6.QtWidgets import (
         QApplication,
@@ -47,10 +48,13 @@ try:
     from core.hotkey import HotkeyThread, send_ctrl_c
     from core.server import ApiServer
     from core.translator import Translator
+    from core.ocr import OcrError, recognize as ocr_recognize
+    from core.screen import grab_region
     from ui.ball import BallWindow
     from ui.panel import PanelWindow
     from ui.winfx import alpha_state
     from ui.key_dialog import KeyDialog
+    from ui.selector import RegionSelector
 except Exception:  # noqa: BLE001
     import traceback
 
@@ -150,8 +154,14 @@ class YiQiuApp(QObject):
             lambda collapsed: log(f"ball {'collapsed' if collapsed else 'expanded'}")
         )
 
+        # 框选翻译用的全屏遮罩
+        self.selector = RegionSelector()
+        self.selector.selected.connect(self._on_region_selected)
+        self.selector.cancelled.connect(lambda: log("region capture cancelled"))
+
         self.server = ApiServer(self, port=int(self.cfg.get("port", 8765)))
         self.hotkey: HotkeyThread | None = None
+        self.capture_hotkey: HotkeyThread | None = None
 
         self._poll_timer = QTimer(self)
         self._poll_timer.setInterval(25)
@@ -194,15 +204,30 @@ class YiQiuApp(QObject):
 
     def _setup_hotkey(self) -> None:
         hotkey_cfg = self.cfg.get("hotkey", {})
-        if not hotkey_cfg.get("enabled", True):
-            return
-        combo = hotkey_cfg.get("combo", "Alt+Q")
-        self.hotkey = HotkeyThread(combo, self)
-        self.hotkey.triggered.connect(self.bridge.hotkeyTriggered.emit)
-        self.hotkey.failed.connect(
-            lambda msg: self.tray.showMessage("译球", msg, QSystemTrayIcon.MessageIcon.Warning, 4000)
-        )
-        self.hotkey.start()
+        if hotkey_cfg.get("enabled", True):
+            combo = hotkey_cfg.get("combo", "Alt+Q")
+            self.hotkey = HotkeyThread(combo, 1, self)
+            self.hotkey.triggered.connect(self.bridge.hotkeyTriggered.emit)
+            self.hotkey.failed.connect(
+                lambda msg: self.tray.showMessage(
+                    "译球", msg, QSystemTrayIcon.MessageIcon.Warning, 4000
+                )
+            )
+            self.hotkey.start()
+
+        # 第二个热键：框选翻译
+        capture_cfg = self.cfg.get("capture", {})
+        combo = (capture_cfg.get("hotkey") or "").strip()
+        if combo:
+            self.capture_hotkey = HotkeyThread(combo, 2, self)
+            self.capture_hotkey.triggered.connect(self.start_region_capture)
+            self.capture_hotkey.failed.connect(
+                lambda msg: self.tray.showMessage(
+                    "译球", msg, QSystemTrayIcon.MessageIcon.Warning, 4000
+                )
+            )
+            self.capture_hotkey.start()
+            log(f"capture hotkey = {combo}")
 
     def _build_tray(self) -> None:
         self.tray = QSystemTrayIcon(make_icon(64), self)
@@ -224,6 +249,7 @@ class YiQiuApp(QObject):
         )
         self.act_auto_hide.triggered.connect(self.toggle_auto_hide)
         menu.addSeparator()
+        menu.addAction(f"框选翻译（{self._capture_combo()}）", self.start_region_capture)
         menu.addAction("翻译剪贴板", self.translate_clipboard)
         menu.addAction("更换 API Key", self.change_key)
         menu.addAction("打开配置文件夹", self._open_config_folder)
@@ -289,7 +315,10 @@ class YiQiuApp(QObject):
 
     def _on_failed(self, source: str, message: str) -> None:
         self.ball.set_busy(False)
-        self.panel.show_error(source, message)
+        if "已经是中文" in message:
+            self.panel.show_notice(source, message)
+        else:
+            self.panel.show_error(source, message)
 
     def _on_ball_clicked(self) -> None:
         if self.panel.isVisible():
@@ -350,6 +379,7 @@ class YiQiuApp(QObject):
         )
         act_hide.triggered.connect(self.toggle_auto_hide)
         menu.addSeparator()
+        menu.addAction(f"框选翻译（{self._capture_combo()}）", self.start_region_capture)
         menu.addAction("翻译剪贴板", self.translate_clipboard)
         menu.addAction("更换 API Key", self.change_key)
         menu.addAction("打开配置文件夹", self._open_config_folder)
@@ -357,10 +387,62 @@ class YiQiuApp(QObject):
         menu.addAction("退出", self.quit)
         menu.exec(global_pos)
 
+    def _capture_combo(self) -> str:
+        return (self.cfg.get("capture", {}).get("hotkey") or "未设快捷键").strip()
+
     def _open_config_folder(self) -> None:
         import os
 
         os.startfile(str(app_dir()))  # noqa: S606
+
+    # ------------------------------------------------------- 框选翻译
+    def start_region_capture(self) -> None:
+        """Alt+S 或菜单触发：盖上全屏遮罩，等用户拖框。"""
+        if self.is_paused():
+            self.ball.pulse()
+            self.tray.showMessage(
+                "译球", "翻译已暂停，右键悬浮球恢复",
+                QSystemTrayIcon.MessageIcon.Information, 1500,
+            )
+            return
+        if self.selector.isVisible():
+            return
+        self.panel.hide_animated()
+        log("region capture start")
+        self.selector.start()
+
+    def _on_region_selected(self, rect: QRect) -> None:
+        log(f"region selected {rect.width()}x{rect.height()} at ({rect.x()}, {rect.y()})")
+        target = Path(tempfile.gettempdir()) / "yiqiu_capture.png"
+        try:
+            pixmap = grab_region(rect)
+            if not pixmap.save(str(target), "PNG"):
+                raise RuntimeError("图片保存失败")
+        except Exception as exc:  # noqa: BLE001
+            self.bridge.failed.emit("", f"截屏失败：{exc}")
+            return
+
+        self.bridge.loading.emit("框选区域")
+        threading.Thread(target=self._ocr_worker, args=(target,), daemon=True).start()
+
+    def _ocr_worker(self, path: Path) -> None:
+        try:
+            text = ocr_recognize(path)
+        except OcrError as exc:
+            self.bridge.failed.emit("", exc.message)
+            return
+        except Exception as exc:  # noqa: BLE001
+            self.bridge.failed.emit("", f"识别出错：{exc}")
+            return
+        finally:
+            path.unlink(missing_ok=True)
+
+        if not text.strip():
+            self.bridge.failed.emit("框选区域", "没识别到文字，试着框大一点")
+            return
+
+        log(f"ocr ok: {len(text)} chars")
+        self._translate_async(text)
 
     # ------------------------------------------------------- 快捷键取词
     def _on_hotkey(self) -> None:
@@ -425,6 +507,9 @@ class YiQiuApp(QObject):
             pass
         if self.hotkey is not None:
             self.hotkey.stop()
+        if self.capture_hotkey is not None:
+            self.capture_hotkey.stop()
+        self.selector.hide()
         self.tray.hide()
         self.panel.hide()
         self.ball.hide()

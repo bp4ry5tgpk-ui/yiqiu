@@ -20,6 +20,7 @@ DEFAULTS: dict[str, Any] = {
     "paused": False,
     "auto_hide_seconds": 30,
     "hotkey": {"enabled": True, "combo": "Alt+Q"},
+    "capture": {"hotkey": "Alt+S"},
     "ball": {
         "x": None,
         "y": None,

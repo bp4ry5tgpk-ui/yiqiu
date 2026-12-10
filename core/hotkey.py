@@ -67,9 +67,10 @@ class HotkeyThread(QThread):
     triggered = Signal()
     failed = Signal(str)
 
-    def __init__(self, combo: str, parent=None) -> None:
+    def __init__(self, combo: str, hotkey_id: int = 1, parent=None) -> None:
         super().__init__(parent)
         self.combo = combo
+        self.hotkey_id = int(hotkey_id)
         self._stop = False
 
     def run(self) -> None:  # noqa: D102
@@ -77,7 +78,7 @@ class HotkeyThread(QThread):
         if vk is None:
             self.failed.emit(f"快捷键格式不对：{self.combo}")
             return
-        if not user32.RegisterHotKey(None, 1, mods | MOD_NOREPEAT, vk):
+        if not user32.RegisterHotKey(None, self.hotkey_id, mods | MOD_NOREPEAT, vk):
             self.failed.emit(f"快捷键 {self.combo} 被别的程序占用")
             return
 
@@ -90,7 +91,7 @@ class HotkeyThread(QThread):
                 else:
                     self.msleep(15)
         finally:
-            user32.UnregisterHotKey(None, 1)
+            user32.UnregisterHotKey(None, self.hotkey_id)
 
     def stop(self) -> None:  # noqa: D102
         self._stop = True
