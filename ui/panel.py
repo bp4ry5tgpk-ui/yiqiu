@@ -33,6 +33,7 @@ class PanelWindow(QWidget):
     copyRequested = Signal()
     closeRequested = Signal()
     pauseToggled = Signal()
+    modeToggleRequested = Signal()
     visibilityChanged = Signal(bool)
 
     def __init__(
@@ -94,6 +95,21 @@ class PanelWindow(QWidget):
             }
             QPushButton:hover { background: rgba(255, 255, 255, 18); color: #FFFFFF; }
             QPushButton:pressed { background: rgba(255, 255, 255, 30); }
+            QPushButton#mode {
+                background: rgba(96, 140, 255, 40);
+                border: 1px solid rgba(120, 150, 255, 90);
+                border-radius: 11px; padding: 0px 10px;
+                color: #AFC3FF;
+            }
+            QPushButton#mode:hover {
+                background: rgba(96, 140, 255, 70);
+                color: #FFFFFF;
+            }
+            QPushButton#mode[region="true"] {
+                background: rgba(255, 176, 92, 45);
+                border: 1px solid rgba(255, 176, 92, 110);
+                color: #FFC98A;
+            }
             """ % CARD_RADIUS
         )
         root.addWidget(self.card, 0, Qt.AlignmentFlag.AlignTop)
@@ -115,6 +131,13 @@ class PanelWindow(QWidget):
         self.copy_btn.setFixedHeight(22)
         self.copy_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.copy_btn.clicked.connect(self._on_copy)
+        self.mode_btn = QPushButton("划词")
+        self.mode_btn.setObjectName("mode")
+        self.mode_btn.setFont(_font(11))
+        self.mode_btn.setFixedHeight(22)
+        self.mode_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.mode_btn.setToolTip("点击切换：划词 ⇄ 框选（切换后单击悬浮球的行为会变）")
+        self.mode_btn.clicked.connect(self.modeToggleRequested.emit)
         self.close_btn = QPushButton("✕")
         self.close_btn.setFont(_font(12))
         self.close_btn.setFixedHeight(22)
@@ -124,6 +147,7 @@ class PanelWindow(QWidget):
         head.addWidget(self.title)
         head.addWidget(self.status)
         head.addStretch(1)
+        head.addWidget(self.mode_btn)
         head.addWidget(self.copy_btn)
         head.addWidget(self.close_btn)
         inner.addLayout(head)
@@ -169,6 +193,15 @@ class PanelWindow(QWidget):
         self._paused = bool(paused)
         self.pause_btn.setText("继续翻译" if paused else "暂停翻译")
         self.status.setText("已暂停" if paused else "待命")
+
+    def set_mode(self, mode: str) -> None:
+        """mode 只有两种：text（划词）/ region（框选）。"""
+        region = mode == "region"
+        self.mode_btn.setText("框选" if region else "划词")
+        self.mode_btn.setProperty("region", "true" if region else "false")
+        self.mode_btn.style().unpolish(self.mode_btn)
+        self.mode_btn.style().polish(self.mode_btn)
+        self.mode_btn.update()
 
     def flash_copied(self) -> None:
         self.copy_btn.setText("已复制")

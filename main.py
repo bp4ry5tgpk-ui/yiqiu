@@ -159,6 +159,11 @@ class YiQiuApp(QObject):
         self.selector.selected.connect(self._on_region_selected)
         self.selector.cancelled.connect(lambda: log("region capture cancelled"))
 
+        # 当前模式：text = 划词，region = 框选（决定单击悬浮球干什么）
+        self._mode = str(self.cfg.get("mode", "text") or "text")
+        self._apply_mode()
+        self.panel.modeToggleRequested.connect(self.toggle_mode)
+
         self.server = ApiServer(self, port=int(self.cfg.get("port", 8765)))
         self.hotkey: HotkeyThread | None = None
         self.capture_hotkey: HotkeyThread | None = None
@@ -321,6 +326,11 @@ class YiQiuApp(QObject):
             self.panel.show_error(source, message)
 
     def _on_ball_clicked(self) -> None:
+        # 框选模式下，点球 = 直接开始拖框（卡片会先收起）
+        if self._mode == "region":
+            self.start_region_capture()
+            return
+
         if self.panel.isVisible():
             self.panel.hide_animated()
             return
@@ -328,6 +338,24 @@ class YiQiuApp(QObject):
             self.panel.show_result(*self._last)
         else:
             self.panel.show_welcome()
+
+    def _apply_mode(self) -> None:
+        self.panel.set_mode(self._mode)
+        self.ball.set_click_action("框选" if self._mode == "region" else "展开")
+
+    def toggle_mode(self) -> None:
+        self._mode = "text" if self._mode == "region" else "region"
+        self.cfg.set("mode", self._mode)
+        self.cfg.save()
+        self._apply_mode()
+        log(f"mode -> {self._mode}")
+        self.tray.showMessage(
+            "译球",
+            "已切到「框选」：单击悬浮球开始拖框" if self._mode == "region"
+            else "已切到「划词」：单击悬浮球展开面板",
+            QSystemTrayIcon.MessageIcon.Information,
+            1600,
+        )
 
     def _on_tray_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
         if reason == QSystemTrayIcon.ActivationReason.Trigger:

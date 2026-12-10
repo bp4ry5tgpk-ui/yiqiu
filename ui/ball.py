@@ -48,6 +48,7 @@ class BallWindow(QWidget):
         self._press_pos: QPoint | None = None
         self._win_pos: QPoint | None = None
         self._dragging = False
+        self._click_action = "展开"
         self.moved_callback = None
 
         # —— 自动缩边 ——
@@ -70,7 +71,7 @@ class BallWindow(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setToolTip("译球：左键展开 / 右键菜单")
+        self.setToolTip(f"译球：左键{self._click_action} / 右键菜单")
 
         self._hover_anim = QVariantAnimation(self)
         self._hover_anim.setDuration(160)
@@ -158,7 +159,7 @@ class BallWindow(QWidget):
         else:
             self._slide_anim.stop()
             self.move(target)
-        self.setToolTip("译球：左键展开 / 右键菜单")
+        self.setToolTip(f"译球：左键{self._click_action} / 右键菜单")
         self.note_activity()
         self.stateChanged.emit(False)
 
@@ -169,9 +170,19 @@ class BallWindow(QWidget):
         self._slide_anim.start()
 
     # ---------- state ----------
+    def set_click_action(self, action: str) -> None:
+        """左键到底是「展开」还是「框选」，由主程序根据模式告诉我们。"""
+        self._click_action = action or "展开"
+        if not self._paused and not self._collapsed:
+            self.setToolTip(f"译球：左键{self._click_action} / 右键菜单")
+
     def set_paused(self, paused: bool) -> None:
         self._paused = bool(paused)
-        self.setToolTip("译球已暂停：左键展开面板可重新开启" if paused else "译球运行中：左键展开")
+        self.setToolTip(
+            "译球已暂停：左键展开面板可重新开启"
+            if paused
+            else f"译球运行中：左键{self._click_action}"
+        )
         self.update()
 
     def set_busy(self, busy: bool) -> None:

@@ -18,6 +18,7 @@ DEFAULTS: dict[str, Any] = {
     "model": "deepseek-chat",
     "port": 8765,
     "paused": False,
+    "mode": "text",  # text = 划词，region = 框选
     "auto_hide_seconds": 30,
     "hotkey": {"enabled": True, "combo": "Alt+Q"},
     "capture": {"hotkey": "Alt+S"},
