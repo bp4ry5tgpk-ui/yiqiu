@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "译球 · 划词翻译",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "选中网页文字，点一下小圆钮，译文在桌面悬浮球里展开。",
   "permissions": [
     "storage"

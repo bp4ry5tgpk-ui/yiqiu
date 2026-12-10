@@ -49,7 +49,7 @@ try:
     from core.server import ApiServer
     from core.translator import Translator
     from core.ocr import OcrError, recognize as ocr_recognize
-    from core.screen import grab_region
+    from core.screen import crop_from_full, grab_full_screen, grab_region
     from ui.ball import BallWindow
     from ui.panel import PanelWindow
     from ui.winfx import alpha_state
@@ -162,6 +162,7 @@ class YiQiuApp(QObject):
         self.selector = RegionSelector()
         self.selector.selected.connect(self._on_region_selected)
         self.selector.cancelled.connect(lambda: log("region capture cancelled"))
+        self._full_screen = None      # 遮罩出现前存下的整屏截图
 
         # 当前模式：text = 划词，region = 框选（决定单击悬浮球干什么）
         self._mode = str(self.cfg.get("mode", "text") or "text")
@@ -440,6 +441,16 @@ class YiQiuApp(QObject):
         if self.selector.isVisible():
             return
         self.panel.hide_animated()
+        # 趁遮罩还没盖上来，先把整屏拍下来（否则抓到的会是变暗的遮罩）
+        try:
+            self._full_screen = grab_full_screen()
+            log(
+                f"pre-capture {self._full_screen.width()}x{self._full_screen.height()} "
+                f"dpr={self._full_screen.devicePixelRatio()}"
+            )
+        except Exception as exc:  # noqa: BLE001
+            self._full_screen = None
+            log(f"pre-capture failed: {exc}")
         log("region capture start")
         self.selector.start()
 
@@ -447,17 +458,29 @@ class YiQiuApp(QObject):
         log(f"region selected {rect.width()}x{rect.height()} at ({rect.x()}, {rect.y()})")
         target = Path(tempfile.gettempdir()) / "yiqiu_capture.png"
         try:
-            pixmap = grab_region(rect)
+            if self._full_screen is not None and not self._full_screen.isNull():
+                pixmap = crop_from_full(self._full_screen, rect)
+                source = "precapture"
+            else:
+                pixmap = grab_region(rect)
+                source = "live"
             if not pixmap.save(str(target), "PNG"):
                 raise RuntimeError("图片保存失败")
         except Exception as exc:  # noqa: BLE001
             self.bridge.failed.emit("", f"截屏失败：{exc}")
             return
+        finally:
+            self._full_screen = None
 
+        log(f"capture {pixmap.width()}x{pixmap.height()} via {source}")
         self.bridge.loading.emit("框选区域")
         threading.Thread(target=self._ocr_worker, args=(target,), daemon=True).start()
 
     def _ocr_worker(self, path: Path) -> None:
+        try:
+            size = path.stat().st_size
+        except Exception:  # noqa: BLE001
+            size = -1
         try:
             text = ocr_recognize(path)
         except OcrError as exc:
@@ -470,6 +493,7 @@ class YiQiuApp(QObject):
             path.unlink(missing_ok=True)
 
         if not text.strip():
+            log(f"ocr empty: image={size} bytes, rect-source=precapture")
             self.bridge.failed.emit("框选区域", "没识别到文字，试着框大一点")
             return
 
