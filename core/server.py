@@ -7,6 +7,8 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
+from core.version import APP_VERSION
+
 MAX_BODY = 64 * 1024
 MAX_TEXT = 2000
 
@@ -68,7 +70,7 @@ class ApiServer:
                         {
                             "ok": True,
                             "app": "译球",
-                            "version": "1.0.0",
+                            "version": APP_VERSION,
                             "paused": caller.app.is_paused(),
                         },
                     )

@@ -1,0 +1,32 @@
+# PyInstaller 版本资源文件
+# 作用：把版本号、产品名写进 yiqiu.exe，右键「属性 → 详细信息」能看到
+# 注意：filevers / prodvers 必须是 4 个整数，和 APP_VERSION 保持同步
+
+VSVersionInfo(
+  ffi=FixedFileInfo(
+    filevers=(1, 2, 0, 0),
+    prodvers=(1, 2, 0, 0),
+    mask=0x3f,
+    flags=0x0,
+    OS=0x40004,
+    fileType=0x1,
+    subtype=0x0,
+    date=(0, 0)
+  ),
+  kids=[
+    StringFileInfo(
+      [
+        StringTable(
+          '080404b0',
+          [StringStruct('CompanyName', 'YiQiu'),
+           StringStruct('FileDescription', '译球 · 划词翻译 / Select-to-Translate'),
+           StringStruct('FileVersion', '1.2.0.0'),
+           StringStruct('InternalName', 'yiqiu'),
+           StringStruct('LegalCopyright', 'MIT License'),
+           StringStruct('OriginalFilename', 'yiqiu.exe'),
+           StringStruct('ProductName', '译球 YiQiu'),
+           StringStruct('ProductVersion', '1.2.0.0')])
+      ]),
+    VarFileInfo([VarStruct('Translation', [2052, 1200])])
+  ]
+)

@@ -117,13 +117,23 @@ python tools\package_exe.py           :: 免安装版本（需先 PyInstaller �
 python tools\check_deps.py            :: 裁剪后检查有没有缺 DLL
 ```
 
-PyInstaller 打包命令（改代码后重跑）：
+打包 exe（改代码后跑这个就行，已含版本信息）：
+
+```bat
+tools\build_exe.bat
+```
+
+它做的事等价于：
 
 ```bat
 python -m PyInstaller --noconfirm --clean --windowed --onedir --name yiqiu ^
-  --icon "D:\deepseek\译球\assets\app.ico" ^
+  --icon "%CD%\assets\app.ico" ^
+  --version-file "%CD%\assets\version_info.txt" ^
   --distpath "dist\exe" --workpath "_build" --specpath "_build" main.py
 ```
+
+版本号只改一个地方：`core\version.py` 里的 `APP_VERSION`，
+同时 `assets\version_info.txt` 里的 `filevers` 和 `manifest.json` 的 `version` 要跟着改。
 
 两个打包脚本都会自动清空 `api_key`、附上 `START-HERE.txt`。
 **绝对不要发**你自己的 `config.json`、`startup.log`、`error.log`。

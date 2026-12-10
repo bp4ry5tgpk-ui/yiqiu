@@ -43,6 +43,7 @@ try:
     )
 
     from core.config import Config
+    from core.version import APP_VERSION
     from core.hotkey import HotkeyThread, send_ctrl_c
     from core.server import ApiServer
     from core.translator import Translator
@@ -56,7 +57,6 @@ except Exception:  # noqa: BLE001
     log("import failed:\n" + traceback.format_exc())
     raise
 
-APP_VERSION = "1.0.0"
 MUTEX_NAME = "YiQiuBall_SingleInstance_9F3A"
 
 _ball_pos: QPoint | None = None
