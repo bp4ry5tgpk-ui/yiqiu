@@ -17,6 +17,9 @@ import tempfile
 from pathlib import Path
 from typing import Optional
 
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QImage
+
 POWERSHELL = r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
 
 _PS_SCRIPT = r"""
@@ -141,3 +144,49 @@ def recognize(image_path: str | Path, timeout: int = 25) -> str:
         raise OcrError(f"识别失败：{message}")
 
     return tidy(raw)
+
+
+# ---------------------------------------------------------------------------
+# 多方案重试：原图认不出时，换放大/灰度、再换反相各试一次
+# ---------------------------------------------------------------------------
+
+def _candidates(image: QImage):
+    """按「成功率从高到低」给出几种处理结果。"""
+    width, height = image.width(), image.height()
+
+    yield "orig", image
+
+    gray = image.convertToFormat(QImage.Format.Format_Grayscale8)
+    if width < 420:                       # 小图放大两倍，细笔画更容易认
+        gray = gray.scaled(
+            width * 2, height * 2,
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
+        yield "gray2x", gray
+    else:
+        yield "gray", gray
+
+    inverted = image.copy()
+    inverted.invertPixels()               # 深色背景浅色字的情况
+    yield "invert", inverted
+
+
+def recognize_best(image_path: str | Path, tries: int = 3) -> tuple[str, str]:
+    """返回 (文字, 用了哪种处理)。全部失败时文字为空。"""
+    path = Path(image_path)
+    image = QImage(str(path))
+    if image.isNull():
+        raise OcrError("图片读取失败")
+
+    for name, variant in list(_candidates(image))[:tries]:
+        probe = path.with_name(f"yiqiu_variant_{name}.png")
+        try:
+            variant.save(str(probe), "PNG")
+            text = recognize(probe)
+        finally:
+            probe.unlink(missing_ok=True)
+            probe.with_suffix(".ocr.txt").unlink(missing_ok=True)
+        if text.strip():
+            return text, name
+    return "", "none"

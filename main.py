@@ -48,7 +48,7 @@ try:
     from core.hotkey import HotkeyThread, send_ctrl_c
     from core.server import ApiServer
     from core.translator import Translator
-    from core.ocr import OcrError, recognize as ocr_recognize
+    from core.ocr import OcrError, recognize_best as ocr_recognize_best, recognize as ocr_recognize
     from core.screen import crop_from_full, grab_full_screen, grab_region
     from ui.ball import BallWindow
     from ui.panel import PanelWindow
@@ -478,26 +478,28 @@ class YiQiuApp(QObject):
 
     def _ocr_worker(self, path: Path) -> None:
         try:
-            size = path.stat().st_size
-        except Exception:  # noqa: BLE001
-            size = -1
-        try:
-            text = ocr_recognize(path)
+            text, variant = ocr_recognize_best(path)
         except OcrError as exc:
             self.bridge.failed.emit("", exc.message)
             return
         except Exception as exc:  # noqa: BLE001
             self.bridge.failed.emit("", f"识别出错：{exc}")
             return
-        finally:
-            path.unlink(missing_ok=True)
 
         if not text.strip():
-            log(f"ocr empty: image={size} bytes, rect-source=precapture")
-            self.bridge.failed.emit("框选区域", "没识别到文字，试着框大一点")
+            # 留一份样本，方便以后排查到底是框错了还是真没字
+            keep = Path(tempfile.gettempdir()) / f"yiqiu_ocr_fail_{datetime.now():%H%M%S}.png"
+            try:
+                keep.write_bytes(path.read_bytes())
+                log(f"ocr empty, sample kept: {keep}")
+            except Exception:  # noqa: BLE001
+                log("ocr empty (sample not saved)")
+            path.unlink(missing_ok=True)
+            self.bridge.failed.emit("框选区域", "这块区域没找到文字，换个位置试试")
             return
 
-        log(f"ocr ok: {len(text)} chars")
+        path.unlink(missing_ok=True)
+        log(f"ocr ok: {len(text)} chars via {variant}")
         self._translate_async(text)
 
     # ------------------------------------------------------- 快捷键取词
