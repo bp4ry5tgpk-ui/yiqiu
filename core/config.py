@@ -20,7 +20,13 @@ DEFAULTS: dict[str, Any] = {
     "paused": False,
     "auto_hide_seconds": 30,
     "hotkey": {"enabled": True, "combo": "Alt+Q"},
-    "ball": {"x": None, "y": None, "size": 56},
+    "ball": {
+        "x": None,
+        "y": None,
+        "size": 56,
+        "idle_hide_seconds": 12,   # 闲置多少秒后缩进屏幕边缘（0 = 不缩）
+        "peek_pixels": 6,          # 缩进去后还露出来多少像素
+    },
     "panel": {"width": 430, "max_height": 520},
     "cache_size": 400,
 }

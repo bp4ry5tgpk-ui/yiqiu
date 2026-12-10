@@ -33,6 +33,7 @@ class PanelWindow(QWidget):
     copyRequested = Signal()
     closeRequested = Signal()
     pauseToggled = Signal()
+    visibilityChanged = Signal(bool)
 
     def __init__(
         self,
@@ -278,6 +279,11 @@ class PanelWindow(QWidget):
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
         strip_frame(int(self.winId()))
+        self.visibilityChanged.emit(True)
+
+    def hideEvent(self, event) -> None:  # noqa: N802
+        super().hideEvent(event)
+        self.visibilityChanged.emit(False)
 
     def enterEvent(self, event) -> None:  # noqa: N802
         self._hide_timer.stop()

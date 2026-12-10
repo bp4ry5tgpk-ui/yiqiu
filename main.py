@@ -134,13 +134,21 @@ class YiQiuApp(QObject):
         self.panel.pauseToggled.connect(self.toggle_paused)
         self.panel.closeRequested.connect(self.panel.hide_animated)
 
+        ball_cfg = self.cfg.get("ball", {})
         self.ball = BallWindow(
-            diameter=int(self.cfg.get("ball", {}).get("size", 56))
+            diameter=int(ball_cfg.get("size", 56)),
+            idle_hide_seconds=int(ball_cfg.get("idle_hide_seconds", 12)),
+            peek_pixels=int(ball_cfg.get("peek_pixels", 6)),
         )
         self.ball.clicked.connect(self._on_ball_clicked)
         self.ball.menuRequested.connect(self._show_ball_menu)
         self.ball.moved_callback = self._save_ball_pos
         self.ball.set_paused(bool(self.cfg.get("paused", False)))
+        # 卡片开着的时候球不许缩走，收起后再开始倒计时
+        self.panel.visibilityChanged.connect(self.ball.hold)
+        self.ball.stateChanged.connect(
+            lambda collapsed: log(f"ball {'collapsed' if collapsed else 'expanded'}")
+        )
 
         self.server = ApiServer(self, port=int(self.cfg.get("port", 8765)))
         self.hotkey: HotkeyThread | None = None
@@ -209,6 +217,12 @@ class YiQiuApp(QObject):
         self.act_pause.setCheckable(True)
         self.act_pause.setChecked(bool(self.cfg.get("paused", False)))
         self.act_pause.triggered.connect(self.toggle_paused)
+        self.act_auto_hide = menu.addAction("闲置自动缩边")
+        self.act_auto_hide.setCheckable(True)
+        self.act_auto_hide.setChecked(
+            int(self.cfg.get("ball", {}).get("idle_hide_seconds", 12)) > 0
+        )
+        self.act_auto_hide.triggered.connect(self.toggle_auto_hide)
         menu.addSeparator()
         menu.addAction("翻译剪贴板", self.translate_clipboard)
         menu.addAction("更换 API Key", self.change_key)
@@ -235,6 +249,16 @@ class YiQiuApp(QObject):
     def _save_ball_pos(self, pos: QPoint) -> None:
         self.cfg.set("ball", {**self.cfg.get("ball", {}), "x": pos.x(), "y": pos.y()})
         self.cfg.save()
+
+    def toggle_auto_hide(self, enabled: bool) -> None:
+        ball_cfg = dict(self.cfg.get("ball", {}))
+        ball_cfg["idle_hide_seconds"] = 12 if enabled else 0
+        self.cfg.set("ball", ball_cfg)
+        self.cfg.save()
+        self.ball.set_auto_hide(enabled)
+        if hasattr(self, "act_auto_hide"):
+            self.act_auto_hide.setChecked(enabled)
+        log(f"auto hide -> {enabled}")
 
     # --------------------------------------------------------- 服务器回调
     def is_paused(self) -> bool:
@@ -319,6 +343,12 @@ class YiQiuApp(QObject):
         act_open.triggered.connect(self._on_ball_clicked)
         act_pause = menu.addAction("继续翻译" if self.is_paused() else "暂停翻译")
         act_pause.triggered.connect(self.toggle_paused)
+        act_hide = menu.addAction("闲置自动缩边")
+        act_hide.setCheckable(True)
+        act_hide.setChecked(
+            int(self.cfg.get("ball", {}).get("idle_hide_seconds", 12)) > 0
+        )
+        act_hide.triggered.connect(self.toggle_auto_hide)
         menu.addSeparator()
         menu.addAction("翻译剪贴板", self.translate_clipboard)
         menu.addAction("更换 API Key", self.change_key)

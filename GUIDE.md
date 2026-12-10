@@ -31,6 +31,7 @@
 | --- | --- |
 | 左键悬浮球 | 展开 / 收起译文卡片 |
 | 拖住球 | 移动，位置自动记住 |
+| 闲置一会儿 | 球自动缩进最近的屏幕边缘，只露一点点；鼠标碰一下就滑出来 |
 | 右键球 / 托盘 | 暂停翻译、翻译剪贴板、更换 API Key、打开配置、退出 |
 | 卡片「复制」 | 复制译文 |
 | `Alt+Q` | 不装扩展也能用：选中文字后按它取词翻译 |
@@ -90,6 +91,8 @@
 | 想改 | 改哪 |
 | --- | --- |
 | 球的颜色 / 大小 / 文字 | `ui\ball.py` 的 `paintEvent`；大小在 `config.json` 的 `ball.size` |
+| 闲置多久缩边 | `config.json` → `ball.idle_hide_seconds`（默认 12，0 = 永不缩） |
+| 缩进去露多少 | `config.json` → `ball.peek_pixels`（默认 6） |
 | 译文风格（更长/更短/加例句） | `core\translator.py` 顶部的 `SYSTEM_PROMPT` |
 | 快捷键 | `config.json` → `hotkey.combo` |
 | 卡片收起时间 | `config.json` → `auto_hide_seconds` |

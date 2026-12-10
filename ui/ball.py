@@ -4,6 +4,7 @@ from PySide6.QtCore import (
     QEasingCurve,
     QPoint,
     QPointF,
+    QPropertyAnimation,
     QRect,
     QRectF,
     Qt,
@@ -25,11 +26,18 @@ class BallWindow(QWidget):
 
     clicked = Signal()
     menuRequested = Signal(QPoint)
+    stateChanged = Signal(bool)      # True = 缩进边缘了，False = 展开
 
     # 兼容旧代码：不再有投影留白
     SHADOW = 0
 
-    def __init__(self, diameter: int = 56, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        diameter: int = 56,
+        idle_hide_seconds: int = 12,
+        peek_pixels: int = 6,
+        parent: QWidget | None = None,
+    ) -> None:
         super().__init__(parent)
         self._diameter = max(36, int(diameter))
         self._paused = False
@@ -41,6 +49,13 @@ class BallWindow(QWidget):
         self._win_pos: QPoint | None = None
         self._dragging = False
         self.moved_callback = None
+
+        # —— 自动缩边 ——
+        self._peek = max(2, int(peek_pixels))
+        self._idle_seconds = max(0, int(idle_hide_seconds))
+        self._collapsed = False          # 现在是不是缩进去了
+        self._held = False               # 面板开着时按住不许缩
+        self._expanded_pos: QPoint | None = None   # 缩进去之前的位置
 
         self.setFixedSize(self._diameter, self._diameter)
         self.setWindowFlags(
@@ -72,6 +87,87 @@ class BallWindow(QWidget):
         self._spin_timer.setInterval(40)
         self._spin_timer.timeout.connect(self._tick_spin)
 
+        # 缩边/展开的滑动动画
+        self._slide_anim = QPropertyAnimation(self, b"pos", self)
+        self._slide_anim.setDuration(220)
+        self._slide_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+
+        # 闲置计时器：时间到了就把自己缩进屏幕边缘
+        self._idle_timer = QTimer(self)
+        self._idle_timer.setSingleShot(True)
+        self._idle_timer.timeout.connect(self.collapse)
+
+    # ---------- auto hide ----------
+    @property
+    def is_collapsed(self) -> bool:
+        return self._collapsed
+
+    def set_auto_hide(self, enabled: bool, seconds: int | None = None) -> None:
+        """开关或调整闲置缩边。enabled=False 表示永不缩。"""
+        if seconds is not None:
+            self._idle_seconds = max(0, int(seconds))
+        if not enabled:
+            self._idle_seconds = 0
+            self._idle_timer.stop()
+            self.expand()
+            return
+        if self._idle_seconds <= 0:
+            self._idle_seconds = 12
+        self.note_activity()
+
+    def note_activity(self) -> None:
+        """有交互了：重新开始倒计时（缩着的时候不动，等它自己展开）。"""
+        if self._idle_seconds <= 0 or self._held or self._collapsed:
+            return
+        self._idle_timer.start(self._idle_seconds * 1000)
+
+    def hold(self, on: bool) -> None:
+        """面板出现时锁住别缩，面板消失后重新计时。"""
+        self._held = bool(on)
+        if on:
+            self._idle_timer.stop()
+            self.expand()
+        else:
+            self.note_activity()
+
+    def collapse(self) -> None:
+        if self._idle_seconds <= 0 or self._held or self._collapsed:
+            return
+
+        screen = QApplication.screenAt(self.geometry().center()) or QApplication.primaryScreen()
+        area = screen.availableGeometry()
+        d = self._diameter
+        target_x = (
+            area.left() - d + self._peek
+            if self.geometry().center().x() < area.center().x()
+            else area.right() + 1 - self._peek
+        )
+        self._expanded_pos = self.pos()
+        self._collapsed = True
+        self._animate_to(QPoint(target_x, self.y()))
+        self.setToolTip("译球：鼠标移上去就会出来")
+        self.stateChanged.emit(True)
+
+    def expand(self, animate: bool = True) -> None:
+        if not self._collapsed:
+            return
+        self._collapsed = False
+        target = self._expanded_pos if self._expanded_pos is not None else self.pos()
+        if animate:
+            self._animate_to(target)
+        else:
+            self._slide_anim.stop()
+            self.move(target)
+        self.setToolTip("译球：左键展开 / 右键菜单")
+        self.note_activity()
+        self.stateChanged.emit(False)
+
+    def _animate_to(self, target: QPoint) -> None:
+        self._slide_anim.stop()
+        self._slide_anim.setStartValue(self.pos())
+        self._slide_anim.setEndValue(target)
+        self._slide_anim.start()
+
     # ---------- state ----------
     def set_paused(self, paused: bool) -> None:
         self._paused = bool(paused)
@@ -81,12 +177,15 @@ class BallWindow(QWidget):
     def set_busy(self, busy: bool) -> None:
         self._busy = bool(busy)
         if busy:
+            self.expand(animate=False)   # 开始翻译了，立刻回到正常位置，卡片才对得齐
             self._spin_timer.start()
         else:
             self._spin_timer.stop()
         self.update()
 
     def pulse(self) -> None:
+        self.expand()
+        self.note_activity()
         self._pulse_anim.stop()
         self._pulse_anim.start()
 
@@ -176,7 +275,13 @@ class BallWindow(QWidget):
 
     # ---------- interaction ----------
     def mousePressEvent(self, event) -> None:  # noqa: N802
+        if self._collapsed:
+            # 缩在边上时，点一下只是把它叫出来，不算点击
+            self.expand()
+            event.accept()
+            return
         if event.button() == Qt.MouseButton.LeftButton:
+            self._slide_anim.stop()
             self._press_pos = event.globalPosition().toPoint()
             self._win_pos = self.pos()
             self._dragging = False
@@ -200,20 +305,27 @@ class BallWindow(QWidget):
         self._dragging = False
         if was_dragging:
             self.move(self._clamp(self.pos()))
+            self._expanded_pos = self.pos()
             if callable(self.moved_callback):
                 self.moved_callback(self.pos())
+            self.note_activity()
         else:
             self.pulse()
             self.clicked.emit()
 
     def contextMenuEvent(self, event) -> None:  # noqa: N802
+        self.expand()            # 右键前先滑出来，菜单才贴得住球
         self.menuRequested.emit(event.globalPos())
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
         strip_frame(int(self.winId()))
+        self._expanded_pos = self.pos()
+        self.note_activity()
 
     def enterEvent(self, event) -> None:  # noqa: N802
+        if self._collapsed:
+            self.expand()          # 鼠标碰边上那一点点，就滑回来
         self._hover_anim.stop()
         self._hover_anim.setStartValue(self._hover)
         self._hover_anim.setEndValue(1.0)
@@ -225,11 +337,15 @@ class BallWindow(QWidget):
         self._hover_anim.setStartValue(self._hover)
         self._hover_anim.setEndValue(0.0)
         self._hover_anim.start()
+        self.note_activity()
         super().leaveEvent(event)
 
     # ---------- helpers ----------
     def anchor_rect(self) -> QRect:
-        """球的精确屏幕矩形，用于面板定位。"""
+        """球的精确屏幕矩形，用于面板定位。缩边时按「展开后的位置」算。"""
+        if self._collapsed and self._expanded_pos is not None:
+            return QRect(self._expanded_pos.x(), self._expanded_pos.y(),
+                         self._diameter, self._diameter)
         return self.geometry()
 
     def _clamp(self, pos: QPoint) -> QPoint:
